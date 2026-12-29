@@ -1,7 +1,7 @@
 import { settings } from './fields.js';
 const orNull = type => ({ anyOf: [{ type }, { type: 'null' }] });
 const PROMPT = `Bilden är ett foto av ett kvitto eller en faktura från ett husbygge, oftast svenskt. Läs av:
-- items: varorna eller tjänsterna, kort och kommaseparerat på svenska som de står på kvittot. Utelämna priser och artikelnummer.
+- items: varorna eller tjänsterna, som de står på kvittot, åtskilda med semikolon. Skriv namn, antal om det är fler än ett, och radens pris. Utelämna artikelnummer. Exempel: "Skruv 4x40 (2 st) 219,80; Spackel 89,00".
 - date: köpdatum som ÅÅÅÅ-MM-DD. Använd inte förfallodatum eller sista dag för öppet köp.
 - total: slutsumman som betalades, inklusive moms, i kronor. Negativt vid retur.
 - vat: total moms i kronor, alla momssatser summerade. Räkna inte ut den själv om den inte står på kvittot.

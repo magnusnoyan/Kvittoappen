@@ -18,6 +18,7 @@ export function doubts(r) {
   if (r.status !== 'done' || r.checked) return [];
   const out = [];
   if (on('vat') && on('total') && !isEmpty(r.vat) && !isEmpty(r.total) && Math.abs(r.vat) > Math.abs(r.total) * 0.2 + 1) out.push({ key: 'vat', text: 'Momsen är högre än 25 % av priset' });
+  if (r.itemsOk === false && on('items') && !r.edited?.items && !isEmpty(r.items) && !isEmpty(r.total)) out.push({ key: 'items', text: 'Varorna summerar inte till totalen' });
   const tomorrow = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
   if (on('date') && r.date && (r.date > tomorrow || r.date < '2000-01-01')) out.push({ key: 'date', text: 'Datumet ser fel ut' });
   return out;

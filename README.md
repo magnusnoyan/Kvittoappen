@@ -13,6 +13,7 @@ Läs in gamla foton i omgångar om ungefär 100. Foton som redan finns hoppas ö
 ## Vad appen gör
 
 - Läser av vad som köpts, datum, kostnad, moms och företag. Det som inte hittas lämnas tomt och markeras i gult.
+- Räknar ihop varornas priser och flaggar kvittot om summan inte stämmer med totalen.
 - Låter dig stänga av uppgifter du inte behöver. Valet sparas.
 - Exporterar en Excel-fil med en rad per kvitto, och en zip-fil med fotona i en mapp per datum.
 - Återställer kvitton från en tidigare zip-fil.

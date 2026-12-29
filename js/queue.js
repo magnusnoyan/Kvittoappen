@@ -25,7 +25,7 @@ async function run() {
           const engine = settings.engine, data = engine === 'ai' ? await readAi(blob) : await readFree(blob);
           const rec = await db.patchReceipt(id, r => {
             for (const f of FIELDS) if (!r.edited?.[f.key]) r[f.key] = data[f.key];
-            r.status = 'done'; r.engine = engine; r.error = '';
+            r.status = 'done'; r.checked = false; r.itemsOk = data.itemsOk ?? null; r.engine = engine; r.error = '';
           });
           known.delete(id); queue.done++; if (rec) emit('done', rec);
         } else { known.delete(id); queue.done++; }

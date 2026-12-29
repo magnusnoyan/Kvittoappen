@@ -30,11 +30,13 @@ export function findDate(lines) {
   return hits[0]?.v ?? null;
 }
 const NOT_TOTAL = /moms|delsumma|subtotal|netto|rabatt|avrund|öresutj|exkl|antal|bonus|poäng|spar|växel|kontant|tillbaka/i;
-export function findTotal(lines) {
+export function findTotal(lines, strongOnly = false) {
   const ranks = [/att\s*betala/i, /\b(total|totalt|totalsumma|slutsumma|tota[l1i]t?)\b/i, /\bsumma\b/i, /\b(belopp|köp|kortköp|bankkort|betalt|tot)\b/i];
-  for (const re of ranks) for (let i = 0; i < lines.length; i++) {
+  for (const re of strongOnly ? ranks.slice(0, 3) : ranks) for (let i = 0; i < lines.length; i++) {
     if (!re.test(lines[i]) || NOT_TOTAL.test(lines[i])) continue;
     let a = amounts(lines[i]);
+    // En summarad med flera olika belopp hör till momstabellen.
+    if (new Set(a).size > 1 && lines.slice(Math.max(0, i - 4), i).some(l => /moms|netto|brutto/i.test(l))) continue;
     if (!a.length) {
       const whole = lines[i].match(/(\d{1,3}(?: \d{3})+|\d+)\s*(?:kr|sek|:-)/i);
       if (whole) a = [parseFloat(whole[1].replace(/ /g, ''))];
@@ -70,6 +72,14 @@ export function findVat(lines, total) {
   }
   return found && total != null && sum <= total * 0.2 + 0.1 ? round(sum) : null;
 }
+// Är momsen oläslig men brutto och netto läsbara är skillnaden momsen, om den stämmer exakt med en momssats.
+function vatFromNet(lines, total) {
+  if (total == null || !lines.some(l => /m[o0ö]ms/i.test(l))) return null;
+  const all = [...new Set(lines.flatMap(amounts))];
+  for (const gross of all) if (Math.abs(gross - total) <= 1) for (const net of all) for (const rate of [25, 12, 6])
+    if (Math.abs(net * (1 + rate / 100) - gross) <= 0.02) return round(gross - net);
+  return null;
+}
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export function findCompany(lines) {
   const top = lines.slice(0, 12).join('\n'), all = lines.join('\n');
@@ -89,19 +99,45 @@ export function findCompany(lines) {
   return null;
 }
 const NOT_ITEM = /att betala|total|summa|moms|netto|brutto|rabatt|avrund|kort|visa|mastercard|swish|kontant|växel|belopp|köp\b|tel\b|org|kvitto|datum|kassa|pant|öppet|ref\b|sek\b|betalt|saldo|bonus|exkl|inkl/i;
+const letters = t => (t.match(/\p{L}/gu) || []).length;
+const swe = n => n.toFixed(2).replace('.', ',');
+const QTY = /^\W*(\d{1,4}(?:[.,]\d{1,3})?)\s*(?:st|frp|pkt|förp|m2|m|kg|l)?\s*[x*×à@]/i;
+// Varunamnet utan radens momskod, artikelnummer och pris.
+const itemName = t => t.replace(/^[^\p{L}\d]+/u, '').replace(/^(?:\p{L}{1,2}\s+)?(?:\d{5,}|\d+\s?-\s?\d[\d-]+)[^\p{L}\d]*/u, '').replace(/^[\dI]\s+(?=\p{L}{3})/u, '')
+  .replace(/\s\d+([.,]\d+)?\s*(st|frp|pkt|förp)?\s*[x*×à@]{0,2}\s*$/i, '').replace(/\s{2,}\S{1,2}\s*$/, '').replace(/[^\p{L}\d)%"]+$/u, '').replace(/\s+/g, ' ').trim();
 export function findItems(lines) {
-  const out = [];
+  const list = []; let sum = 0, pending = null, last = null;
+  const add = (name, amount, qty) => { list.push({ name: name + (qty ? ` (${qty} st)` : ''), amount }); sum += amount; pending = null; last = amount; };
   for (const l of lines) {
-    if (/att betala|\btotal|\bsumma\b/i.test(l)) { if (out.length) break; continue; }
-    if (!amounts(l).length || NOT_ITEM.test(l)) continue;
-    const name = l.slice(0, l.search(new RegExp(AMOUNT.source)))
-      .replace(/^\W*\d{5,}\s*/, '').replace(/^[\dI]\s+(?=\p{L}{3})/u, '').replace(/\s\d+([.,]\d+)?\s*(st|frp|pkt|förp)?\s*[x*×à@]{0,2}\s*$/i, '').replace(/^[^\p{L}\d]+|[^\p{L}\d)%"]+$/gu, '').replace(/\s+/g, ' ').trim();
-    if ((name.match(/\p{L}/gu) || []).length >= 3 && !out.includes(name)) out.push(name);
+    if (/att betala|\btota[l1i]|\bsumma\b/i.test(l)) { if (list.length) break; pending = null; continue; }
+    const a = amounts(l), name = itemName(a.length ? l.slice(0, l.search(new RegExp(AMOUNT.source))) : l), q = l.match(QTY);
+    if (/rabatt/i.test(l) && a.length) { sum -= Math.abs(a.at(-1)); pending = null; continue; }
+    if (letters(name) >= 3 && !NOT_ITEM.test(l)) {
+      if (a.length) add(name, a.at(-1), q ? null : l.match(/\s(\d+)\s*(?:st\s*)?[x*×à@]{1,2}\s*\d+[.,]\d\d(?!\d)/i)?.[1]);
+      else pending = name;
+    } else if (a.length && pending) {
+      // Priset står på raden under varan, ofta som "2 x 109,90   219,80".
+      const n = q && /^\d+$/.test(q[1]) ? +q[1] : 0;
+      add(pending, a.length > 1 || !n ? a.at(-1) : round(n * a[0]), n > 1 ? n : null);
+    } else if (!a.length) pending = null;
   }
-  return out.length ? out.slice(0, 40).join(', ') : null;
+  return { list, sum: round(sum), count: list.length };
 }
-export function parseReceipt(text) {
-  const lines = text.split('\n').map(l => l.replace(/[|_~]/g, ' ').replace(/\s\s+/g, '  ').trim()).filter(Boolean);
-  const total = findTotal(lines);
-  return { items: findItems(lines), date: findDate(lines), total, vat: findVat(lines, total), company: findCompany(lines) };
+const toLines = text => text.split('\n').map(l => l.replace(/[|_~]/g, ' ').replace(/(\d)\s?[.,]\s?[.,]\s?(\d\d)\b/g, '$1.$2').replace(/(\d)(?: [.,]\s?|[.,] )(\d\d)(?![\d.,])/g, '$1.$2').replace(/\s\s+/g, '  ').trim()).filter(Boolean);
+// Flera avläsningar av samma foto vägs samman. Varor vars summa stämmer med totalen är säkrast.
+export function parseReceipt(texts) {
+  const reads = [texts].flat().map(t => { const lines = toLines(t), total = findTotal(lines); return { lines, total, strong: findTotal(lines, true), items: findItems(lines) }; });
+  // Läses ett pris olika i två avläsningar provas det andra priset. Det godtas bara om summan då stämmer.
+  const repaired = [];
+  for (const a of reads) for (const b of reads) if (a !== b && a.items.count === b.items.count) a.items.list.forEach((x, i) => {
+    const other = b.items.list[i].amount;
+    if (other !== x.amount) repaired.push({ items: { list: a.items.list.map((y, j) => j === i ? { ...y, amount: other } : y), sum: round(a.items.sum - x.amount + other), count: a.items.count } });
+  });
+  const fits = (r, total) => total != null && r.items.count > 0 && Math.abs(r.items.sum - total) <= 1;
+  const totals = reads.map(r => r.total).filter(t => t != null);
+  const votes = t => totals.filter(x => x === t).length + reads.filter(r => r.strong === t).length * 2 + (reads.some(r => fits(r, t)) ? 3 : 0);
+  const total = [...totals].sort((a, b) => votes(b) - votes(a))[0] ?? null;
+  const first = fn => { for (const r of reads) { const v = fn(r.lines); if (v != null) return v; } return null; };
+  const best = reads.find(r => fits(r, total)) || repaired.find(r => fits(r, total)) || [...reads].sort((a, b) => b.items.count - a.items.count)[0];
+  return { items: best.items.list.slice(0, 40).map(x => `${x.name} ${swe(x.amount)}`).join('; ') || null, date: first(findDate), total, vat: first(l => findVat(l, total)) ?? vatFromNet(reads.flatMap(r => r.lines), total), company: first(findCompany), itemsOk: fits(best, total) };
 }

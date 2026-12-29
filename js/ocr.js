@@ -23,11 +23,11 @@ export async function readFree(blob) {
   // Ser texten ut som skräp ligger kvittot troligen på sidan.
   if (best.score < 40) for (const t of [1, 3, 2]) { const r = await once(blob, t); if (r.score > best.score) best = { ...r, turns: t }; if (best.score > 60) break; }
   if (best.score < 20) return { items: null, date: null, total: null, vat: null, company: null };
-  const out = parseReceipt(best.text);
-  // Första läsningen kan tappa en kolumn. Läs en gång till på annat sätt och fyll bara luckorna.
-  if (Object.values(out).includes(null)) {
-    const extra = parseReceipt(best.text + '\n' + (await once(blob, best.turns || 0, '6')).text);
-    for (const k in out) out[k] ??= extra[k];
+  // Läs om på andra sätt tills allt är hittat och varorna summerar till totalen.
+  const texts = [best.text]; let out = parseReceipt(texts);
+  for (const mode of ['6', '11']) {
+    if (out.itemsOk && !Object.values(out).includes(null)) break;
+    texts.push((await once(blob, best.turns || 0, mode)).text); out = parseReceipt(texts);
   }
   return out;
 }
