@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' https://api.anthropic.com; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Kvitton</title>
+<meta name="theme-color" content="#e3e8eb">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kvitton">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div><h1>Kvitton</h1><p id="summary"></p></div>
+  <button class="plain" id="openSettings">Inställningar</button>
+</header>
+
+<main>
+  <section id="install" class="notice" hidden>
+    <h2>Lägg appen på hemskärmen först</h2>
+    <p>Annars kan iPhone radera dina kvitton om du inte öppnar sidan på en vecka. Det som sparas här i Safari följer inte heller med till hemskärmen.</p>
+    <ol><li>Tryck på dela-knappen i Safari.</li><li>Välj Lägg till på hemskärmen.</li><li>Öppna Kvitton därifrån.</li></ol>
+    <button class="plain" id="skipInstall">Fortsätt i Safari ändå</button>
+  </section>
+  <section id="progress" class="progress" hidden aria-live="polite">
+    <p id="progressText"></p><progress id="progressBar" max="1" value="0"></progress>
+  </section>
+  <section id="problem" class="notice error" hidden role="alert"><p id="problemText"></p><button class="plain" id="retryAll">Försök igen</button></section>
+  <section id="missingNotice" class="notice missing" hidden>
+    <p id="missingText"></p><button class="button" id="review">Gå igenom dem</button>
+  </section>
+  <section id="backupNotice" class="notice" hidden><p id="backupText"></p><button class="plain" id="backupNow">Exportera nu</button></section>
+
+  <div class="filters" id="filters" role="group" aria-label="Visa" hidden>
+    <button data-filter="all" aria-pressed="true">Alla</button>
+    <button data-filter="missing" aria-pressed="false">Att kontrollera</button>
+    <input id="search" type="search" placeholder="Sök" aria-label="Sök bland kvitton">
+  </div>
+  <div id="list"></div>
+  <button class="button secondary wide" id="more" hidden>Visa fler</button>
+  <section id="empty" hidden>
+    <h2>Inga kvitton än</h2>
+    <p>Fota ett kvitto, eller läs in foton du redan har tagit.</p>
+  </section>
+</main>
+
+<nav class="bar">
+  <label class="button big"><input type="file" id="camera" accept="image/*" capture="environment">Fota kvitto</label>
+  <label class="button secondary"><input type="file" id="bulk" accept="image/*" multiple>Läs in foton</label>
+  <button class="button secondary" id="openExport">Exportera</button>
+</nav>
+
+<dialog id="detail" aria-labelledby="detailTitle">
+  <div class="sheetHead"><h2 id="detailTitle">Kvitto</h2><button class="plain" data-close>Stäng</button></div>
+  <button id="photo" class="photo" aria-label="Förstora fotot"><img id="photoImg" alt="Foto av kvittot"></button>
+  <div class="photoTools"><button class="plain" id="rotate">Rotera och läs om</button><button class="plain" id="reread">Läs om</button></div>
+  <form id="form" class="paper" novalidate>
+    <div id="detailStatus" aria-live="polite"></div>
+    <div id="fields"></div>
+    <div class="actions">
+      <button class="button big" type="submit" id="save">Spara</button>
+      <button class="button secondary" type="button" id="accept" hidden>Lämna tomt</button>
+      <label class="button secondary" id="nextPhotoLabel"><input type="file" id="cameraNext" accept="image/*" capture="environment">Spara och fota nästa</label>
+      <button class="plain danger" type="button" id="remove">Ta bort kvittot</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="zoom" aria-label="Förstorat foto"><button class="button secondary" data-close>Stäng</button><div class="zoomScroll"><img id="zoomImg" alt="Förstorat foto av kvittot"></div></dialog>
+
+<dialog id="exportDialog" aria-labelledby="exportTitle">
+  <div class="sheetHead"><h2 id="exportTitle">Exportera</h2><button class="plain" data-close>Stäng</button></div>
+  <section><h3>Excel</h3><p>En rad per kvitto, med de uppgifter du valt i inställningarna.</p>
+    <button class="button" id="makeExcel">Skapa Excel-fil</button><div id="excelOut"></div></section>
+  <section><h3>Foton som zip</h3><p>Fotona ligger i en mapp per datum. Zip-filen är också din säkerhetskopia och kan läsas in igen.</p>
+    <button class="button" id="makeZip">Skapa zip-fil</button><div id="zipOut" aria-live="polite"></div></section>
+  <section><h3>Återställ</h3><p>Läs in en zip-fil som appen har skapat. Kvitton som redan finns ändras inte.</p>
+    <label class="button secondary"><input type="file" id="restore" accept=".zip,application/zip" multiple>Välj zip-fil</label></section>
+</dialog>
+
+<dialog id="settings" aria-labelledby="settingsTitle">
+  <div class="sheetHead"><h2 id="settingsTitle">Inställningar</h2><button class="plain" data-close>Klar</button></div>
+  <section><h3>Uppgifter att samla in</h3><p>Det du stänger av visas inte, efterfrågas inte och kommer inte med i Excel. Valet gäller tills du ändrar det.</p>
+    <div id="fieldToggles"></div></section>
+  <section><h3>Avläsning</h3>
+    <label class="choice"><input type="radio" name="engine" value="free"><span><b>Gratis i telefonen</b><small>Fotona lämnar aldrig telefonen. Fler fel att rätta.</small></span></label>
+    <label class="choice"><input type="radio" name="engine" value="ai"><span><b>AI med egen nyckel</b><small>Säkrare avläsning. Fotona skickas till Anthropic och varje kvitto kostar en liten summa på ditt API-konto.</small></span></label>
+    <div id="aiBox" hidden>
+      <label for="apiKey">API-nyckel från Anthropic</label>
+      <input id="apiKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…">
+      <p>Nyckeln sparas bara i den här telefonen. Sätt en utgiftsgräns för den hos Anthropic.</p>
+      <label for="model">Modell</label>
+      <select id="model"><option value="claude-sonnet-5-6">Claude Sonnet 5.6, noggrannare</option><option value="claude-haiku-5-5">Claude Haiku 5.5, billigare</option></select>
+      <button class="button secondary" id="rereadMissing">Läs om kvitton att kontrollera med AI</button>
+    </div></section>
+  <section><h3>Lagring</h3><p id="storageInfo"></p><button class="plain danger" id="wipe">Radera alla kvitton</button></section>
+</dialog>
+<div id="toast" role="status"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

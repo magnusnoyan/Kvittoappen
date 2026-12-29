@@ -1,0 +1,7 @@
+# Lägg aldrig upp kvitton eller exporter här
+*.jpg
+*.jpeg
+*.heic
+*.zip
+*.xlsx
+.DS_Store
